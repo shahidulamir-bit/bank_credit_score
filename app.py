@@ -2,7 +2,6 @@
 import streamlit as st
 import pandas as pd
 from xgboost import XGBClassifier
-from pathlib import Path
 
 # ==========================================
 # PAGE CONFIGURATION
@@ -11,371 +10,397 @@ from pathlib import Path
 st.set_page_config(
     page_title="Bank Credit Risk Analyzer",
     page_icon="🏦",
-    layout="wide",
-    initial_sidebar_state="expanded"
+    layout="wide"
 )
-
-# ==========================================
-# CUSTOM CSS
-# ==========================================
-
-st.markdown("""
-<style>
-
-.main {
-    background-color: #f5f7fb;
-}
-
-.block-container {
-    padding-top: 2rem;
-    padding-bottom: 2rem;
-}
-
-.header-box {
-    background: linear-gradient(120deg, #102a43, #176b87);
-    padding: 30px;
-    border-radius: 15px;
-    color: white;
-    margin-bottom: 25px;
-}
-
-.header-box h1 {
-    color: white;
-    font-size: 34px;
-    margin-bottom: 8px;
-}
-
-.header-box p {
-    color: #d9eaf2;
-    font-size: 16px;
-}
-
-.section-title {
-    color: #176b87;
-    font-size: 21px;
-    font-weight: 700;
-    margin-top: 15px;
-    margin-bottom: 15px;
-}
-
-.result-card {
-    padding: 25px;
-    border-radius: 15px;
-    background-color: #e8f4f8;
-    border-left: 6px solid #176b87;
-    margin-top: 20px;
-}
-
-div.stButton > button,
-div.stFormSubmitButton > button {
-    background-color: #176b87;
-    color: white;
-    border-radius: 8px;
-    border: none;
-    padding: 10px 25px;
-    font-weight: bold;
-}
-
-div.stButton > button:hover,
-div.stFormSubmitButton > button:hover {
-    background-color: #102a43;
-    color: white;
-}
-
-</style>
-""", unsafe_allow_html=True)
-
 
 # ==========================================
 # LOAD MODEL
 # ==========================================
 
-BASE_DIR = Path(__file__).resolve().parent
-MODEL_PATH = BASE_DIR / "bank_credit_model.json"
-
 @st.cache_resource
 def load_model():
     model = XGBClassifier()
-    model.load_model(str(MODEL_PATH))
+    model.load_model("bank_credit_model.json")
     return model
 
-try:
-    if not MODEL_PATH.exists():
-        st.error("Model file not found: bank_credit_model.json")
-        st.stop()
-
-    model = load_model()
-    feature_names = model.feature_names_in_.tolist()
-
-except Exception as e:
-    st.error(f"Unable to load model: {e}")
-    st.stop()
-
+model = load_model()
 
 # ==========================================
-# FEATURE CONFIGURATION
+# CATEGORY ENCODING
+# Assumption: alphabetical LabelEncoder mapping
 # ==========================================
 
-categorical_features = {
-    "Month",
-    "Occupation",
-    "Credit_Mix",
-    "Payment_of_Min_Amount",
-    "Payment_Behaviour",
+month_mapping = {
+    "April": 0,
+    "August": 1,
+    "February": 2,
+    "January": 3,
+    "July": 4,
+    "June": 5,
+    "March": 6,
+    "May": 7
 }
 
-integer_features = categorical_features | {
-    "Age",
-    "Num_Bank_Accounts",
-    "Num_Credit_Card",
-    "Num_of_Loan",
-    "Delay_from_due_date",
-    "Num_of_Delayed_Payment",
-    "Num_Credit_Inquiries",
+credit_mix_mapping = {
+    "Bad": 0,
+    "Good": 1,
+    "Standard": 2,
+    "_": 3
 }
 
-# Group features dynamically.
-personal_features = [
-    "Age",
-    "Occupation",
-    "Month",
-]
-
-banking_features = [
-    "Num_Bank_Accounts",
-    "Num_Credit_Card",
-    "Num_of_Loan",
-    "Credit_Mix",
-]
-
-payment_features = [
-    "Payment_of_Min_Amount",
-    "Payment_Behaviour",
-    "Delay_from_due_date",
-    "Num_of_Delayed_Payment",
-    "Num_Credit_Inquiries",
-]
-
-# Keep only features available in the model.
-groups = {
-    "Personal Information": personal_features,
-    "Banking Information": banking_features,
-    "Payment History": payment_features,
+payment_mapping = {
+    "NM": 0,
+    "No": 1,
+    "Yes": 2
 }
 
-# Put any remaining model features in an additional section.
-used_features = set(
-    feature
-    for features in groups.values()
-    for feature in features
-)
+occupation_mapping = {
+    "Accountant": 0,
+    "Architect": 1,
+    "Developer": 2,
+    "Doctor": 3,
+    "Engineer": 4,
+    "Entrepreneur": 5,
+    "Journalist": 6,
+    "Lawyer": 7,
+    "Manager": 8,
+    "Mechanic": 9,
+    "Media_Manager": 10,
+    "Musician": 11,
+    "Scientist": 12,
+    "Teacher": 13,
+    "Writer": 14,
+    "_______": 15
+}
 
-remaining_features = [
-    feature for feature in feature_names
-    if feature not in used_features
-]
-
-if remaining_features:
-    groups["Additional Financial Information"] = remaining_features
-
+payment_behaviour_mapping = {
+    "!@9#%8": 0,
+    "High_spent_Large_value_payments": 1,
+    "High_spent_Medium_value_payments": 2,
+    "High_spent_Small_value_payments": 3,
+    "Low_spent_Large_value_payments": 4,
+    "Low_spent_Medium_value_payments": 5,
+    "Low_spent_Small_value_payments": 6
+}
 
 # ==========================================
 # HEADER
 # ==========================================
 
-st.markdown("""
-<div class="header-box">
-    <h1>🏦 Bank Credit Risk Analyzer</h1>
-    <p>
-        Intelligent Credit Risk Prediction System
-        | Powered by Machine Learning and XGBoost
-    </p>
-</div>
-""", unsafe_allow_html=True)
+st.title("🏦 Bank Credit Risk Analyzer")
 
-
-# ==========================================
-# SIDEBAR
-# ==========================================
-
-with st.sidebar:
-
-    st.title("🏦 Credit Analyzer")
-
-    st.write("Machine Learning Based Credit Risk Assessment")
-
-    st.divider()
-
-    st.subheader("Model Information")
-
-    st.success("XGBoost Model Loaded")
-
-    st.metric("Total Model Features", len(feature_names))
-
-    st.metric("Model Algorithm", "XGBoost")
-
-    st.divider()
-
-    st.caption("Bank Credit Risk Prediction System")
-    st.caption("Developed with Python and Streamlit")
-
-
-# ==========================================
-# INTRODUCTION
-# ==========================================
-
-st.subheader("Customer Credit Assessment")
+st.markdown(
+    "### Intelligent Credit Score Classification System"
+)
 
 st.write(
-    "Enter the customer's financial and banking information "
-    "below to analyze their credit risk."
+    "Enter the customer's financial information "
+    "to predict their credit score."
 )
 
-st.info(
-    "Important: Categorical inputs must use exactly the same "
-    "numeric encoding used when training the model."
-)
-
+st.divider()
 
 # ==========================================
-# INPUT FORM
+# USER INPUT FORM
 # ==========================================
 
 with st.form("credit_prediction_form"):
 
-    feature_values = {}
+    st.subheader("Customer Financial Information")
 
-    for section, features in groups.items():
+    col1, col2, col3 = st.columns(3)
 
-        available_features = [
-            feature for feature in features
-            if feature in feature_names
-        ]
-
-        if not available_features:
-            continue
-
-        st.markdown(
-            f'<div class="section-title">{section}</div>',
-            unsafe_allow_html=True
+    with col1:
+        month = st.selectbox(
+            "Month",
+            list(month_mapping.keys()),
+            index=None,
+            placeholder="Select month"
         )
 
-        columns = st.columns(2)
+        age = st.number_input(
+            "Age",
+            min_value=0,
+            value=None,
+            step=1
+        )
 
-        for index, feature in enumerate(available_features):
+        occupation = st.selectbox(
+            "Occupation",
+            list(occupation_mapping.keys()),
+            index=None,
+            placeholder="Select occupation"
+        )
 
-            with columns[index % 2]:
+        annual_income = st.number_input(
+            "Annual Income",
+            min_value=0.0,
+            value=None,
+            step=1000.0
+        )
 
-                is_integer = feature in integer_features
+        monthly_salary = st.number_input(
+            "Monthly Inhand Salary",
+            min_value=0.0,
+            value=None,
+            step=100.0
+        )
 
-                label = (
-                    f"{feature} (encoded value)"
-                    if feature in categorical_features
-                    else feature.replace("_", " ")
-                )
+        bank_accounts = st.number_input(
+            "Number of Bank Accounts",
+            min_value=0,
+            value=None,
+            step=1
+        )
 
-                feature_values[feature] = st.number_input(
-                    label,
-                    value=0,
-                    step=1 if is_integer else 1,
-                    format="%d" if is_integer else "%.2f",
-                    key=f"input_{feature}",
-                    help=(
-                        "Enter the numeric category code "
-                        "used during model training."
-                        if feature in categorical_features
-                        else f"Enter {feature.replace('_', ' ').lower()}."
-                    )
-                )
+        credit_card = st.number_input(
+            "Number of Credit Cards",
+            min_value=0,
+            value=None,
+            step=1
+        )
 
-        st.divider()
+    with col2:
+        payment = st.selectbox(
+            "Payment of Minimum Amount",
+            list(payment_mapping.keys()),
+            index=None,
+            placeholder="Select payment status"
+        )
 
-    submitted = st.form_submit_button(
-        "🔍 Predict Credit Risk",
+        credit_mix = st.selectbox(
+            "Credit Mix",
+            ["Bad", "Good", "Standard"],
+            index=None,
+            placeholder="Select credit mix"
+        )
+
+        outstanding_debt = st.number_input(
+            "Outstanding Debt",
+            min_value=0.0,
+            value=None,
+            step=100.0
+        )
+
+        interest_rate = st.number_input(
+            "Interest Rate",
+            min_value=0.0,
+            value=None,
+            step=1.0
+        )
+
+        delay = st.number_input(
+            "Delay from Due Date",
+            min_value=0,
+            value=None,
+            step=1
+        )
+
+        num_loans = st.number_input(
+            "Number of Loans",
+            min_value=0,
+            value=None,
+            step=1
+        )
+
+        delayed_payments = st.number_input(
+            "Number of Delayed Payments",
+            min_value=0,
+            value=None,
+            step=1
+        )
+
+    with col3:
+        changed_limit = st.number_input(
+            "Changed Credit Limit",
+            min_value=0.0,
+            value=None,
+            step=0.1
+        )
+
+        credit_inquiries = st.number_input(
+            "Number of Credit Inquiries",
+            min_value=0,
+            value=None,
+            step=1
+        )
+
+        utilization_ratio = st.number_input(
+            "Credit Utilization Ratio",
+            min_value=0.0,
+            value=None,
+            step=1.0
+        )
+
+        total_emi = st.number_input(
+            "Total EMI per Month",
+            min_value=0.0,
+            value=None,
+            step=10.0
+        )
+
+        invested_monthly = st.number_input(
+            "Amount Invested Monthly",
+            min_value=0.0,
+            value=None,
+            step=10.0
+        )
+
+        payment_behaviour = st.selectbox(
+            "Payment Behaviour",
+            list(payment_behaviour_mapping.keys()),
+            index=None,
+            placeholder="Select payment behaviour"
+        )
+
+        monthly_balance = st.number_input(
+            "Monthly Balance",
+            value=None,
+            step=10.0
+        )
+
+    st.divider()
+
+    submit = st.form_submit_button(
+        "🔍 Predict Credit Score",
         use_container_width=True
     )
-
 
 # ==========================================
 # PREDICTION
 # ==========================================
 
-if submitted:
+if submit:
+    required_values = {
+        "Month": month,
+        "Age": age,
+        "Occupation": occupation,
+        "Annual Income": annual_income,
+        "Monthly Inhand Salary": monthly_salary,
+        "Number of Bank Accounts": bank_accounts,
+        "Number of Credit Cards": credit_card,
+        "Interest Rate": interest_rate,
+        "Number of Loans": num_loans,
+        "Delay from Due Date": delay,
+        "Number of Delayed Payments": delayed_payments,
+        "Changed Credit Limit": changed_limit,
+        "Number of Credit Inquiries": credit_inquiries,
+        "Credit Mix": credit_mix,
+        "Outstanding Debt": outstanding_debt,
+        "Credit Utilization Ratio": utilization_ratio,
+        "Payment of Minimum Amount": payment,
+        "Total EMI per Month": total_emi,
+        "Amount Invested Monthly": invested_monthly,
+        "Payment Behaviour": payment_behaviour,
+        "Monthly Balance": monthly_balance
+    }
 
-    try:
+    missing_fields = [
+        label for label, value in required_values.items()
+        if value is None
+    ]
 
-        # Maintain exact training feature order.
-        input_data = pd.DataFrame(
-            [[feature_values[name] for name in feature_names]],
-            columns=feature_names
+    if missing_fields:
+        st.warning(
+            "Please complete all fields: " + ", ".join(missing_fields)
+        )
+    else:
+        input_data = {
+            "Month": month_mapping[month],
+            "Age": age,
+            "Occupation": occupation_mapping[occupation],
+            "Annual_Income": annual_income,
+            "Monthly_Inhand_Salary": monthly_salary,
+            "Num_Bank_Accounts": bank_accounts,
+            "Num_Credit_Card": credit_card,
+            "Interest_Rate": interest_rate,
+            "Num_of_Loan": num_loans,
+            "Delay_from_due_date": delay,
+            "Num_of_Delayed_Payment": delayed_payments,
+            "Changed_Credit_Limit": changed_limit,
+            "Num_Credit_Inquiries": credit_inquiries,
+            "Credit_Mix": credit_mix_mapping[credit_mix],
+            "Outstanding_Debt": outstanding_debt,
+            "Credit_Utilization_Ratio": utilization_ratio,
+            "Payment_of_Min_Amount": payment_mapping[payment],
+            "Total_EMI_per_month": total_emi,
+            "Amount_invested_monthly": invested_monthly,
+            "Payment_Behaviour": payment_behaviour_mapping[payment_behaviour],
+            "Monthly_Balance": monthly_balance
+        }
+
+        # Keep the exact model feature order
+        feature_order = [
+            "Month",
+            "Age",
+            "Occupation",
+            "Annual_Income",
+            "Monthly_Inhand_Salary",
+            "Num_Bank_Accounts",
+            "Num_Credit_Card",
+            "Interest_Rate",
+            "Num_of_Loan",
+            "Delay_from_due_date",
+            "Num_of_Delayed_Payment",
+            "Changed_Credit_Limit",
+            "Num_Credit_Inquiries",
+            "Credit_Mix",
+            "Outstanding_Debt",
+            "Credit_Utilization_Ratio",
+            "Payment_of_Min_Amount",
+            "Total_EMI_per_month",
+            "Amount_invested_monthly",
+            "Payment_Behaviour",
+            "Monthly_Balance"
+        ]
+
+        input_df = pd.DataFrame(
+            [input_data],
+            columns=feature_order
         )
 
-        if input_data.isnull().any().any():
-            st.error("Please complete all input fields.")
-            st.stop()
+        try:
+            prediction = int(model.predict(input_df)[0])
 
-        prediction = model.predict(input_data)[0]
+            # Assumes target labels were encoded alphabetically
+            class_mapping = {
+                0: "Good",
+                1: "Poor",
+                2: "Standard"
+            }
 
-        st.divider()
+            result = class_mapping[prediction]
 
-        st.subheader("📊 Credit Risk Assessment Result")
+            st.divider()
+            st.subheader("Credit Score Prediction")
 
-        st.markdown(
-            f"""
-            <div class="result-card">
-                <h3>Prediction Completed Successfully</h3>
-                <h1>{prediction}</h1>
-                <p>Predicted Credit Score Category</p>
-            </div>
-            """,
-            unsafe_allow_html=True
-        )
+            if result == "Good":
+                st.success("✅ Good Credit Score")
 
-        # Show prediction probabilities if supported.
-        if hasattr(model, "predict_proba"):
+            elif result == "Standard":
+                st.warning("⚠️ Standard Credit Score")
 
-            probabilities = model.predict_proba(input_data)[0]
+            else:
+                st.error("❌ Poor Credit Score")
 
-            probability_df = pd.DataFrame({
-                "Credit Score Category": model.classes_.astype(str),
-                "Probability (%)": probabilities * 100
-            })
+            probabilities = model.predict_proba(input_df)[0]
 
             st.subheader("Prediction Confidence")
 
+            probability_df = pd.DataFrame({
+                "Credit Category": ["Good", "Poor", "Standard"],
+                "Probability": probabilities
+            })
+
             st.bar_chart(
-                probability_df.set_index(
-                    "Credit Score Category"
-                )
+                probability_df.set_index("Credit Category")
             )
 
             st.dataframe(
-                probability_df.style.format({
-                    "Probability (%)": "{:.2f}%"
-                }),
+                probability_df,
                 use_container_width=True,
                 hide_index=True
             )
 
-        with st.expander("View Customer Input Details"):
-
-            st.dataframe(
-                input_data,
-                use_container_width=True
-            )
-
-    except Exception as e:
-
-        st.error(f"Prediction failed: {e}")
-
-
-# ==========================================
-# FOOTER
-# ==========================================
-
-st.divider()
-
-st.caption(
-    "© 2026 Bank Credit Risk Analyzer | "
-    "Powered by Python, Streamlit and XGBoost"
-)
+        except Exception as e:
+            st.error(f"Prediction Error: {e}")
